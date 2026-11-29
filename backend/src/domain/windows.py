@@ -11,11 +11,19 @@ class Allocation:
     state: str = "ready"
     holds: list[dict] = field(default_factory=list)
     conflicts: list[dict] = field(default_factory=list)
+    requested_start: int | None = None
+    last_allowed: int | None = None
+    active_lease_count: int = 0
+    closed_lease_count: int = 0
 
 
 def plan(payload: Payload) -> Allocation:
     watermark = max(payload.issued, default=0)
-    result = Allocation(watermark)
+    result = Allocation(
+        watermark, requested_start=payload.requested_start, last_allowed=payload.last_allowed,
+        active_lease_count=sum(lease.state == "active" for lease in payload.leases),
+        closed_lease_count=sum(lease.state == "closed" for lease in payload.leases),
+    )
     active = sorted(
         (lease for lease in payload.leases if lease.state == "active"),
         key=lambda lease: (lease.first, lease.last, lease.handheld),

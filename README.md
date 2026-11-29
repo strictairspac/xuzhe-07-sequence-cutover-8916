@@ -17,6 +17,8 @@ Python 排序扫描仍有效的闭区间，发现租约交叠即暂缓切换；�
 
 一张申请对应一个条码前缀和同一停写快照。仍有效的租约全段保留，已结清租约仅由旧库清单保留已入库号。切换窗口内业务侧需保持静态租约清单，并在写入上限处停止中央配发。演练在会话私有临时表进行。
 
+试领可断点续领。首次执行把试领计划（前缀、起号、数量、写入上限）固定在原任务上，随后每领到一个号就立即写入该任务的回执表，因此重复执行只补领缺的号码，不重复记入已确认回执，也不改动已确认的号码。中断后重新领取会用新的数据库会话重建临时表，从计划中第一个未领号码继续；实领号码与计划不符即判该任务失败，并把实际领到的号码留在任务上。每次执行持有一枚 claim 令牌，接管后旧执行迟到的回执与完成写入都会因 claim 不符被拒绝，不会写进原任务。值班员通过 `GET /api/runs/{id}` 查看 `status`、`error`、`confirmed_receipts` 和 `confirmed_through`；对尚未终结的任务调用 `POST /api/runs/{id}/retry` 可把它重新排队续领。
+
 ## 启动
 
 ```bash
@@ -102,6 +104,7 @@ API 网关 `http://127.0.0.1:18476`。直接后端端口为 `19476`，数据库�
 - `backend/src/routes/`、`services/`、`repositories/` 对应接口、执行和存取。
 - `backend/src/models.py` 定义用户、批次、任务、运行证据与审计表。
 - `backend/src/constants.py` 和 OpenAPI 定义角色与运行状态。任务状态依次为 queued、running、succeeded 或 failed。
+- `backend/src/domain/trial.py` 定义固定在原任务上的试领计划；`run_plans` 与 `run_receipts` 表分别保存计划与逐条实领回执。
 - `.env.example` 包含回环端口、数据库驱动、Redis 地址、JWT 与 seed 配置。
 - 开发时可以用 `docker compose up -d --build backend worker` 单独迭代 Python 服务。BI 或其他下游可读取导出的 JSON。
 - 停止并清除本次演示数据使用 `docker compose down -v --remove-orphans`。

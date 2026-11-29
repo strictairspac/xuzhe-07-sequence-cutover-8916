@@ -1,33 +1,35 @@
-from .inputs import Payload
+from .trial import TrialPlan
 from .windows import Allocation
 
 
-def describe(payload: Payload, allocation: Allocation, probe: dict | None) -> dict:
-    if allocation.start is None:
-        proposed = []
-    else:
-        proposed = list(range(allocation.start, allocation.start + payload.receipt_count))
+def describe(allocation: Allocation, trial: TrialPlan | None, decision: str,
+             receipts: list[dict], attempts: int, reason: str | None = None) -> dict:
+    plan = trial
     findings = {
+        "verified": "可按试领起号及写入上限准备新库配置，并在停写后核对最新领用清册。",
+        "failed": "暂停新库配发，按已留存的实领号码与新库值班员核对后重新申请试领。",
         "overlapping_leases": "向手持机负责人核对重叠号段，冻结二次配发。",
         "insufficient_contiguous_space": "暂停新库中央配发，申请扩充上限或结清离线号段。",
-        "verified": "可按试领起号及写入上限准备新库配置，并在停写后核对最新领用清册。",
-        "native_mismatch": "暂停新库配发，核对数据库会话的自增步长和起点配置。",
     }
-    status = allocation.state
-    if probe is not None:
-        status = "verified" if probe["matches_plan"] else "native_mismatch"
     return {
-        "decision": status,
-        "handoff": findings[status],
+        "decision": decision,
+        "failure_reason": reason,
+        "handoff": findings[decision],
         "legacy_high_watermark": allocation.watermark,
-        "requested_start": payload.requested_start,
-        "last_allowed": payload.last_allowed,
-        "active_lease_count": sum(lease.state == "active" for lease in payload.leases),
-        "closed_lease_count": sum(lease.state == "closed" for lease in payload.leases),
+        "requested_start": allocation.requested_start,
+        "last_allowed": allocation.last_allowed,
+        "active_lease_count": allocation.active_lease_count,
+        "closed_lease_count": allocation.closed_lease_count,
         "retained_windows": allocation.holds,
         "lease_conflicts": allocation.conflicts,
-        "recommended_start": allocation.start,
-        "central_write_ceiling": allocation.write_ceiling,
-        "planned_labels": [f"{payload.prefix}-{number:09d}" for number in proposed],
-        "native_probe": probe,
+        "recommended_start": plan.start if plan else None,
+        "central_write_ceiling": plan.write_ceiling if plan else None,
+        "planned_labels": [plan.label(barcode) for barcode in plan.expected] if plan else [],
+        "draw_progress": {
+            "planned_count": plan.receipt_count,
+            "confirmed_count": len(receipts),
+            "confirmed_through": receipts[-1]["barcode"] if receipts else None,
+            "attempts": attempts,
+        } if plan else None,
+        "confirmed_receipts": receipts,
     }

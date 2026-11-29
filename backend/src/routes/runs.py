@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from src.constants import Status
 from src.repositories.batches import read_batch
-from src.repositories.runs import enqueue, get_run, list_runs
+from src.repositories.runs import enqueue, get_run, list_runs, retry
 from src.schemas.jobs import RunCreate
 from src.security.access import Actor, actor, can_write
 from src.services.evidence import make_export
@@ -39,11 +39,24 @@ def detail(run_id: UUID):
     return require_run(run_id)
 
 
+@router.post("/{run_id}/retry", status_code=202)
+def resume(run_id: UUID, current: Actor = Depends(can_write)):
+    run = require_run(run_id)
+    if run["status"] == Status.SUCCEEDED:
+        raise HTTPException(409, "Run already succeeded")
+    if run["status"] == Status.FAILED:
+        raise HTTPException(409, "Run failed permanently; submit a new run")
+    prepared = retry(str(run_id), current.email)
+    if prepared is None:
+        raise HTTPException(409, "Run is not resumable")
+    return prepared
+
+
 @router.get("/{run_id}/export", dependencies=[Depends(actor)])
 def export(run_id: UUID):
     run = require_run(run_id)
-    if run["status"] != Status.SUCCEEDED:
-        raise HTTPException(409, "Evidence is available after successful execution")
+    if run["status"] not in (Status.SUCCEEDED, Status.FAILED):
+        raise HTTPException(409, "Evidence is available after a terminal status")
     return Response(
         make_export(describe(), run), media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{run_id}.json"'},
